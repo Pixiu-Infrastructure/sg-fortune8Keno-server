@@ -11,7 +11,7 @@ import java.util.Set;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class CommandResult {
     private Set<Integer> selectedNumbers;
-    private Set<Integer> drawnNumbers;
+    private List<Integer> drawnNumbers;
     private Set<Integer> matchedNumbers;
     private int hits;
     private int lastNumber;

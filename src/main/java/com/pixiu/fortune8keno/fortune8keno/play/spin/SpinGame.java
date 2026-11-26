@@ -145,7 +145,7 @@ public class SpinGame {
 
         CommandResult commandResult = new CommandResult();
         commandResult.setSelectedNumbers(playerNumbers);
-        commandResult.setDrawnNumbers(uniqueSelectedNumbers);
+        commandResult.setDrawnNumbers(drawn);
         commandResult.setMatchedNumbers(matchedNumbers);
         commandResult.setHits(matchedNumbers.size());
         commandResult.setMultiplier(multiplier);
