@@ -41,10 +41,9 @@ public class RtpTask implements Callable<RoundResult> {
 
             baseGamePlayResponse = gamePlayService.play(playRequest, expectedRTP);
 
-        baseGamePlayResponse.getPrizeAmount();
 
             RoundResult result = new RoundResult();
-            result.setWinAmount(baseGamePlayResponse.getPrizeAmount());
+            result.setWinAmount(baseGamePlayResponse.getRoundWin().doubleValue());
             result.setMultiplier(baseGamePlayResponse.getResult().getMultiplier());
             return result;
 

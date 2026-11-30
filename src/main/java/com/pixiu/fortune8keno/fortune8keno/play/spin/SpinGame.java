@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.*;
 
 
@@ -22,7 +23,8 @@ import java.util.*;
 @RequiredArgsConstructor
 public class SpinGame {
 
-//    Random random = new Random();
+    static final int FORTUNE_8_BALL_MULTIPLIER = 8;
+    static final int MONEY_SCALE = 2;
 
     private final RngClient rngClient;
 
@@ -35,12 +37,12 @@ public class SpinGame {
                            boolean freeSpinsBonusGameActive,
                            PlayRequestParameters playRequestParameters) {
 
-        String action = playRequestParameters.getAction();
+        String action = playRequestParameters.getAction() == null
+                ? "" : playRequestParameters.getAction().trim().toLowerCase(Locale.ROOT);
 
         return switch (action) {
-            case "start" -> handleStart(gameConfiguration, playRequestParameters);
-            case "" -> handleStart(gameConfiguration, playRequestParameters);
-            case "collect" -> handleCollect(playRequestParameters);
+            case "start", "" -> handleStart(gameConfiguration, playRequestParameters);
+            case "collect" -> handleCollect(gameConfiguration, playRequestParameters);
             default -> SpinResult.error(action, "UNSUPPORTED_ACTION",
                     "Unsupported action: " + action);
         };
@@ -48,40 +50,61 @@ public class SpinGame {
 
     }
 
-    private SpinResult handleCollect( PlayRequestParameters playRequestParameters) {
+    /**
+     * Collect settles the round: prizeAmount carries the win that start stored in
+     * state.pendingCashWin. iRGS sends back the state it received from start.
+     */
+    private SpinResult handleCollect(GameConfiguration gameConfiguration, PlayRequestParameters playRequestParameters) {
 
-        GameStateDTO incoming = playRequestParameters.getState().getGameState();
+        StateResult incomingState = playRequestParameters.getState();
+        GameStateDTO incoming = incomingState == null ? null : incomingState.getGameState();
         if (incoming == null || incoming.getCurrentState() != GameState.GAMBLED) {
             return SpinResult.error("collect", "INVALID_STATE",
                     "No round pending collection for this session");
         }
+
+        // Rounds started before this version carry no pendingCashWin: their win was already
+        // settled on start, so nothing is paid again here.
+        BigDecimal win = incomingState.getPendingCashWin() == null
+                ? BigDecimal.ZERO
+                : incomingState.getPendingCashWin().setScale(MONEY_SCALE, RoundingMode.DOWN);
 
         GameStateDTO finalState = new GameStateDTO();
         finalState.setCurrentState(GameState.COLLECTED);
         finalState.setNextState(GameState.NONE);
         finalState.setCloseRound(true);
 
-        finalState.setSelectedNumbers(incoming.getSelectedNumbers());
-        finalState.setDrawnNumbers(incoming.getDrawnNumbers());
-        finalState.setMatchedNumbers(incoming.getMatchedNumbers());
-        finalState.setWinAmount(incoming.getWinAmount());
-//        finalState.setStake(0.0);
-
         StateResult stateResult = new StateResult();
+        stateResult.setStake(incomingState.getStake());
+        stateResult.setFreeGame(incomingState.getFreeGame());
+        stateResult.setPendingCashWin(BigDecimal.ZERO);
         stateResult.setGameState(finalState);
+
+        CommandResult commandResult = new CommandResult();
+        commandResult.setTotalCashWin(win);
+        commandResult.setWinningsCap(gameConfiguration.getMaxWin());
+        commandResult.setRtp(rtpOf(gameConfiguration));
+        commandResult.setGameState(finalState);
 
         SpinResult response = new SpinResult();
         response.setAction("collect");
+        response.setPrizeAmount(win);
         response.setState(stateResult);
-        response.setWinAmount(incoming.getWinAmount());
+        response.setResult(commandResult);
         response.setRoundDone(true);
         return response;
 
     }
     private SpinResult handleStart(GameConfiguration gameConfiguration, PlayRequestParameters playRequestParameters) {
         SpinResult spinResult = new SpinResult();
-        Set<Integer> playerNumbers = playRequestParameters.getCommand().getSelectedNumbers();
+        Set<Integer> playerNumbers = playRequestParameters.getCommand() == null
+                ? null : playRequestParameters.getCommand().getSelectedNumbers();
         BigDecimal stake = playRequestParameters.getStake();
+
+        if (stake == null || stake.signum() <= 0) {
+            return SpinResult.error("start", "INVALID_STAKE",
+                    "Stake must be greater than 0");
+        }
 
         if (playerNumbers == null || playerNumbers.isEmpty()) {
             return SpinResult.error("start", "NO_NUMBERS_SELECTED",
@@ -107,41 +130,35 @@ public class SpinGame {
             }
         }
 
-//        // The one and only outcome-determining call: draw N unique balls via
-//        // the platform RNG (never generated locally).
-
-
+        // The one and only outcome-determining call: draw N unique balls via
+        // the platform RNG (never generated locally). Order is the draw order.
         List<Integer> drawn = rngClient.drawUnique(properties.getPoolSize(), properties.getDrawCount());
 
-        int multiplier = 1; // Reset multiplier for each game;
-       // TreeSet<Integer> serverDrawnNumbers = getServerDrawnNumbers(random);
+        // Fortune 8 Ball = the last (20th) drawn ball.
         int lastServerNum = drawn.get(drawn.size() - 1);
-        //getPlayerNumbers(random);
-        Set<Integer> uniqueSelectedNumbers = new HashSet<>(drawn); // coverting drawn numbers to set to remove duplicates.
+        Set<Integer> drawnSet = new HashSet<>(drawn);
 
+        Set<Integer> matchedNumbers = checkMatches(playerNumbers, drawnSet);
+        int multiplier = checkIfMultiplierTriggered(playerNumbers, lastServerNum) ? FORTUNE_8_BALL_MULTIPLIER : 1;
 
-        Set<Integer> matchedNumbers =  checkMatches(playerNumbers,  uniqueSelectedNumbers);
-        double winningAmount = 0;
-        if(checkIfMultiplierTriggered(playerNumbers, lastServerNum)){
-            multiplier = 8;
-        }
-        KenoPayout selectedPayTable =  gameConfiguration.getGameMathConfigSeparate().getKenoPayouts().get(playerNumbers.size());
-        winningAmount = selectedPayTable.calculateWinningAmount(stake.intValue(), matchedNumbers.size());
+        KenoPayout selectedPayTable = gameConfiguration.getGameMathConfigSeparate().getKenoPayouts().get(picks);
+        BigDecimal naturalWin = selectedPayTable.calculateWinningAmount(stake, matchedNumbers.size())
+                .multiply(BigDecimal.valueOf(multiplier));
 
-        spinResult.setPrizeAmount(winningAmount * multiplier);
+        BigDecimal cap = gameConfiguration.getMaxWin();
+        boolean capApplied = cap != null && naturalWin.compareTo(cap) > 0;
+        BigDecimal roundWin = (capApplied ? cap : naturalWin).setScale(MONEY_SCALE, RoundingMode.DOWN);
 
+        GameStateDTO state = new GameStateDTO();
+        state.setCurrentState(GameState.GAMBLED);
+        state.setNextState(GameState.TO_COLLECT);
+
+        // Persisted by iRGS and sent back on collect.
         StateResult stateResult = new StateResult();
         stateResult.setStake(stake);
         stateResult.setFreeGame("0");
-
-
-        GameStateDTO state = new GameStateDTO();
-
-        state.setCurrentState(GameState.GAMBLED);
-        state.setNextState(GameState.TO_COLLECT);
+        stateResult.setPendingCashWin(roundWin);
         stateResult.setGameState(state);
-
-        spinResult.setState(stateResult);
 
         CommandResult commandResult = new CommandResult();
         commandResult.setSelectedNumbers(playerNumbers);
@@ -151,16 +168,30 @@ public class SpinGame {
         commandResult.setMultiplier(multiplier);
         commandResult.setGameState(state);
         commandResult.setLastNumber(lastServerNum);
-        commandResult.setPrizeAmount(winningAmount * multiplier);
-        commandResult.setRtp("92");
+        commandResult.setPendingCashWin(roundWin);
+        commandResult.setWinningsCap(cap);
+        commandResult.setWinningsCapApplied(capApplied);
+        commandResult.setRtp(rtpOf(gameConfiguration));
         commandResult.setPayouts(buildPayoutsTable(gameConfiguration));
 
+        // Nothing is settled on start: the win is paid by collect.
+        spinResult.setPrizeAmount(BigDecimal.ZERO);
+        spinResult.setRoundDone(false);
+        spinResult.setState(stateResult);
         spinResult.setResult(commandResult);
         spinResult.setAction("start");
 
-        spinResult.setWinAmount(spinResult.getPrizeAmount());
-
         return spinResult;
+    }
+
+    /** "92.0" -> "92", same value and format on start and collect. */
+    static String rtpOf(GameConfiguration gameConfiguration) {
+        String theoretical = gameConfiguration.getGameMathConfigSeparate().getTheoreticalRtp();
+        try {
+            return new BigDecimal(theoretical).stripTrailingZeros().toPlainString();
+        } catch (RuntimeException e) {
+            return theoretical;
+        }
     }
 
     private List<List<Double>> buildPayoutsTable(GameConfiguration gameConfiguration) {
@@ -187,23 +218,6 @@ public class SpinGame {
         return gameConfiguration.getGameMathConfigSeparate().getKenoPayouts().containsKey(picks);
     }
 
-//    public TreeSet<Integer> getServerDrawnNumbers(Random random) {
-//        TreeSet<Integer> serverDrawnNumbers = new TreeSet<>(); // Clear previous drawn numbers before generating new ones
-//
-//        while (serverDrawnNumbers.size() < 20) {
-//            int drawnNumber =
-//            .nextInt(80) + 1;
-//            serverDrawnNumbers.add(drawnNumber);
-//            //lastServerNum = drawnNumber; // Update lastServerNum with the most recently drawn number
-//
-//        }
-//        // check if server numbers is 20 numbers
-//        if(serverDrawnNumbers.size() != 20){
-//            System.out.println("Duplicate numbers generated for server draw, regenerating...");
-//            throw new RuntimeException("Duplicate numbers generated for server draw, regenerating...");
-//        }
-//        return  serverDrawnNumbers;
-//    }
     public Set<Integer> checkMatches(Set<Integer> playerNumbers, Set<Integer> serverDrawnNumbers) {
         Set<Integer> matchedNumbers = new HashSet<>();
         for (Integer number : playerNumbers) {
@@ -226,7 +240,6 @@ public class SpinGame {
         if(numberOfSpots == 1 || numberOfSpots > 10){
             throw new IllegalStateException("Number of spots must be between 2 and 10. Generated: " + numberOfSpots);
         }
-//        numberOfSpots = 2; // For testing purposes, you can set this to a fixed value between 2 and 10
 
        Set<Integer> playerNumbers = new HashSet<>(); // Clear previous player numbers before generating new ones
 
@@ -247,4 +260,3 @@ public class SpinGame {
 
 
 }
-

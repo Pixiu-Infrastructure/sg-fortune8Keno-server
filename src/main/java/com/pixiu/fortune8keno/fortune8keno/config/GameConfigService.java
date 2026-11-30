@@ -49,7 +49,7 @@ public class GameConfigService {
       // default to 92.0
       return defaultConfiguration;
     }
-    GameConfiguration gameConfiguration = gameConfigurationMap.get(rtpVariant);
+    GameConfiguration gameConfiguration = findConfig(rtpVariant);
 
     if(gameConfiguration == null) {
       return defaultConfiguration.setRtpString(rtpString);
@@ -58,4 +58,15 @@ public class GameConfigService {
     return gameConfiguration.setRtpString(rtpString);
   }
 
+
+  // Accepts 0.92 or 92 (header value) and ignores scale: BigDecimal.equals("0.92", "0.920") is false.
+  private GameConfiguration findConfig(BigDecimal rtpVariant) {
+    BigDecimal variant = rtpVariant.compareTo(BigDecimal.ONE) > 0
+            ? rtpVariant.movePointLeft(2) : rtpVariant;
+    return gameConfigurationMap.entrySet().stream()
+            .filter(e -> e.getKey().compareTo(variant) == 0)
+            .map(Map.Entry::getValue)
+            .findFirst()
+            .orElse(null);
+  }
 }

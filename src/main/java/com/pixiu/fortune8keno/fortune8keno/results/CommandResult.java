@@ -4,20 +4,37 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.pixiu.fortune8keno.fortune8keno.dto.play.GameStateDTO;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Public state of the round, forwarded by iRGS to the game client.
+ *
+ * start:   round outcome; the win is reported as pendingCashWin and is NOT settled yet.
+ * collect: totalCashWin is the amount settled for the round.
+ */
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class CommandResult {
     private Set<Integer> selectedNumbers;
     private List<Integer> drawnNumbers;
     private Set<Integer> matchedNumbers;
-    private int hits;
-    private int lastNumber;
-    private int multiplier;
-    private Double prizeAmount;
-    private String rtp = "86%";
+    private Integer hits;
+    private Integer lastNumber;
+    private Integer multiplier;
+
+    /** Round win shown by the client after start, settled on collect. */
+    private BigDecimal pendingCashWin;
+    /** Round win settled on collect. */
+    private BigDecimal totalCashWin;
+
+    /** Max win per round (Game Specifications FR.0010). */
+    private BigDecimal winningsCap;
+    /** True when the natural round win was above winningsCap and was reduced to it. */
+    private Boolean winningsCapApplied;
+
+    private String rtp;
     private GameStateDTO gameState = new GameStateDTO();
     private List<List<Double>> payouts;
 }

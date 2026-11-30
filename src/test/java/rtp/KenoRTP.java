@@ -72,7 +72,7 @@ public class KenoRTP {
             SpinResult spinResult =  gamePlayService.play(playRequest, BigDecimal.valueOf(0.86));
 
 
-            double winAmount = spinResult.getPrizeAmount();
+            double winAmount = spinResult.getRoundWin().doubleValue();
             if (winAmount > 0) {
                 countWin++;
             }
