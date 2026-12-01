@@ -172,6 +172,7 @@ jobs:
             BUILD_VERSION=${{ steps.version.outputs.value }}
             BUILD_NUMBER=${{ github.run_number }}
             ENVIRONMENT=${{ steps.env.outputs.name }}
+            RIGGING=${{ steps.env.outputs.name == 'production' && 'disabled' || 'enabled' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           platforms: linux/amd64

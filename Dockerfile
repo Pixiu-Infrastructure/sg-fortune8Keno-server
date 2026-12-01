@@ -24,6 +24,18 @@ WORKDIR /app
 # Copy only the built jar out of the build stage.
 COPY --from=build /app/target/*.jar app.jar
 
+# Force tools (rigging), same switches as the Monopoly engine:
+#   docker build .                              production build: force tools off (default)
+#   docker build --build-arg RIGGING=enabled .  integration / dev build: force tools available,
+#                                               switched on at run time with ALLOW_RIGGING=1
+# A RIGGING=disabled image refuses to start with ALLOW_RIGGING=1.
+ARG RIGGING=disabled
+RUN case "$RIGGING" in \
+      enabled) echo '{"rigging": true}' > /app/build.json ;; \
+      disabled) echo '{"rigging": false}' > /app/build.json ;; \
+      *) echo "RIGGING must be enabled or disabled, got '$RIGGING'" >&2; exit 1 ;; \
+    esac
+
 EXPOSE 8080
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

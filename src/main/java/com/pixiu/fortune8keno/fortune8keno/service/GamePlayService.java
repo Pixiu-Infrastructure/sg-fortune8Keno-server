@@ -6,6 +6,7 @@ import com.pixiu.fortune8keno.fortune8keno.dto.play.PlayRequest;
 import com.pixiu.fortune8keno.fortune8keno.play.Command;
 import com.pixiu.fortune8keno.fortune8keno.play.CommandHandler;
 import com.pixiu.fortune8keno.fortune8keno.play.PlayRequestParameters;
+import com.pixiu.fortune8keno.fortune8keno.play.spin.Rigging;
 import com.pixiu.fortune8keno.fortune8keno.results.SpinResult;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,8 @@ public class GamePlayService {
                 .state(playRequest.getState())
                 .buyBonusCommand(command.isBuyBonusCommand(action))
                 .command(playRequest.getCommand())
+                .rigging(Rigging.extract(playRequest.getContext(),
+                        playRequest.getCommand() == null ? null : playRequest.getCommand().getExtraParameters()))
                 .build();
         
         return commandHandler.play(parameters);
