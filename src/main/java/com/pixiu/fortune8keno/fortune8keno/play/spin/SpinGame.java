@@ -78,6 +78,7 @@ public class SpinGame {
         stateResult.setStake(incomingState.getStake());
         stateResult.setFreeGame(incomingState.getFreeGame());
         stateResult.setPendingCashWin(BigDecimal.ZERO);
+        stateResult.setTierNumbers(incomingState.getTierNumbers());
         stateResult.setGameState(finalState);
 
         CommandResult commandResult = new CommandResult();
@@ -130,9 +131,27 @@ public class SpinGame {
             }
         }
 
+        KenoPayout selectedPayTable = gameConfiguration.getGameMathConfigSeparate().getKenoPayouts().get(picks);
+
+        // Forced outcome for testing (context.rigging / extraParameters.rigging); off in production.
+        Rigging.Force force = null;
+        if (playRequestParameters.getRigging() != null) {
+            if (!properties.isRiggingEnabled()) {
+                return SpinResult.error("start", "RIGGING_DISABLED", "rigging is disabled on this environment");
+            }
+            try {
+                force = Rigging.resolve(playRequestParameters.getRigging(), playerNumbers, selectedPayTable,
+                        properties.getPoolSize(), properties.getDrawCount());
+            } catch (Rigging.RiggingException e) {
+                return SpinResult.error("start", e.getCode(), e.getMessage());
+            }
+        }
+
         // The one and only outcome-determining call: draw N unique balls via
         // the platform RNG (never generated locally). Order is the draw order.
-        List<Integer> drawn = rngClient.drawUnique(properties.getPoolSize(), properties.getDrawCount());
+        List<Integer> drawn = force != null
+                ? Rigging.draw(force, playerNumbers, properties.getPoolSize(), properties.getDrawCount())
+                : rngClient.drawUnique(properties.getPoolSize(), properties.getDrawCount());
 
         // Fortune 8 Ball = the last (20th) drawn ball.
         int lastServerNum = drawn.get(drawn.size() - 1);
@@ -141,13 +160,20 @@ public class SpinGame {
         Set<Integer> matchedNumbers = checkMatches(playerNumbers, drawnSet);
         int multiplier = checkIfMultiplierTriggered(playerNumbers, lastServerNum) ? FORTUNE_8_BALL_MULTIPLIER : 1;
 
-        KenoPayout selectedPayTable = gameConfiguration.getGameMathConfigSeparate().getKenoPayouts().get(picks);
         BigDecimal naturalWin = selectedPayTable.calculateWinningAmount(stake, matchedNumbers.size())
                 .multiply(BigDecimal.valueOf(multiplier));
 
         BigDecimal cap = gameConfiguration.getMaxWin();
         boolean capApplied = cap != null && naturalWin.compareTo(cap) > 0;
         BigDecimal roundWin = (capApplied ? cap : naturalWin).setScale(MONEY_SCALE, RoundingMode.DOWN);
+
+        if (force != null && force.requireCap() && !capApplied) {
+            BigDecimal top = BigDecimal.valueOf(selectedPayTable.getPayoutTable().get(picks))
+                    .multiply(BigDecimal.valueOf(FORTUNE_8_BALL_MULTIPLIER));
+            BigDecimal minStake = cap.divide(top, MONEY_SCALE, RoundingMode.CEILING);
+            return SpinResult.error("start", "BAD_RIGGING",
+                    "win_cap with " + picks + " picks needs a stake above " + minStake);
+        }
 
         GameStateDTO state = new GameStateDTO();
         state.setCurrentState(GameState.GAMBLED);
@@ -158,6 +184,8 @@ public class SpinGame {
         stateResult.setStake(stake);
         stateResult.setFreeGame("0");
         stateResult.setPendingCashWin(roundWin);
+        stateResult.setTierNumbers(List.of(matchedNumbers.size()));
+        stateResult.setRigging(force == null ? null : force.label());
         stateResult.setGameState(state);
 
         CommandResult commandResult = new CommandResult();
@@ -172,6 +200,8 @@ public class SpinGame {
         commandResult.setWinningsCap(cap);
         commandResult.setWinningsCapApplied(capApplied);
         commandResult.setRtp(rtpOf(gameConfiguration));
+        commandResult.setForced(force != null);
+        commandResult.setRigging(force == null ? null : force.label());
         commandResult.setPayouts(buildPayoutsTable(gameConfiguration));
 
         // Nothing is settled on start: the win is paid by collect.

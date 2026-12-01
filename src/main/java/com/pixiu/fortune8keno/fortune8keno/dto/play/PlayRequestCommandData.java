@@ -18,10 +18,11 @@ public class PlayRequestCommandData {
     private BigDecimal betValue;
 
     private Set<Integer> selectedNumbers;
-    private String extraParameters;
+    /** Free JSON (object or string) from iRGS; may carry "rigging". */
+    private Object extraParameters;
     private String addOns;
 
-    public PlayRequestCommandData(String ACTION, BigDecimal stakeAmount, int nbTickets, BigDecimal betValue, Set<Integer> selectedNumbers, String extraParameters, String addOns) {
+    public PlayRequestCommandData(String ACTION, BigDecimal stakeAmount, int nbTickets, BigDecimal betValue, Set<Integer> selectedNumbers, Object extraParameters, String addOns) {
         this.action = ACTION;
         this.stakeAmount = stakeAmount;
         this.nbTickets = nbTickets;

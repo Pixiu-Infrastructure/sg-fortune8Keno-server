@@ -105,6 +105,7 @@ class SpinGameTest {
         assertEquals(GameState.TO_COLLECT, start.getState().getGameState().getNextState());
         assertEquals("92", start.getResult().getRtp());
         assertFalse(start.getResult().getWinningsCapApplied());
+        assertFalse(start.getResult().getForced());
 
         // iRGS sends back the state from start; the spec sample uses upper-case COLLECT.
         SpinResult collect = game.play(config, false, collect(config, "COLLECT", start.getState()));

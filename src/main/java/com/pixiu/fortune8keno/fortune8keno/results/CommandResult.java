@@ -34,6 +34,11 @@ public class CommandResult {
     /** True when the natural round win was above winningsCap and was reduced to it. */
     private Boolean winningsCapApplied;
 
+    /** True only for rigged rounds (test environments), same as the Monopoly result schema. */
+    private Boolean forced;
+    /** Rigging scenario used for this round (test environments only); absent on normal rounds. */
+    private String rigging;
+
     private String rtp;
     private GameStateDTO gameState = new GameStateDTO();
     private List<List<Double>> payouts;

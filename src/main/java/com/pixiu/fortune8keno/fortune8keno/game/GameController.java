@@ -1,5 +1,6 @@
 package com.pixiu.fortune8keno.fortune8keno.game;
 
+import com.pixiu.fortune8keno.fortune8keno.config.GameEngineProperties;
 import com.pixiu.fortune8keno.fortune8keno.dto.play.PlayRequest;
 import com.pixiu.fortune8keno.fortune8keno.initialState.InitialPlayerStateService;
 import com.pixiu.fortune8keno.fortune8keno.service.GamePlayService;
@@ -8,14 +9,19 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @RestController
 @RequestMapping("keno-pixiugame/")
 @RequiredArgsConstructor
 public class GameController {
 
+    static final String ENGINE_VERSION = "0.0.5";
+
     private final GamePlayService gamePlayService;
     private final InitialPlayerStateService initialPlayerStateService;
+    private final GameEngineProperties properties;
 
 
     @PostMapping("fortune8Keno")
@@ -26,8 +32,14 @@ public class GameController {
     }
 
     @GetMapping("fortune8Keno/version")
-    public String getServerVersion(@RequestHeader(value = "X-Trace-ID", required = false) String traceId) {
-        return "version 0.0.4";
+    public Map<String, Object> getServerVersion(@RequestHeader(value = "X-Trace-ID", required = false) String traceId) {
+        Map<String, Object> rigging = new LinkedHashMap<>();
+        rigging.put("built", properties.isRiggingBuilt());
+        rigging.put("enabled", properties.isRiggingEnabled());
+        Map<String, Object> version = new LinkedHashMap<>();
+        version.put("engineVersion", ENGINE_VERSION);
+        version.put("rigging", rigging);
+        return version;
     }
 
 

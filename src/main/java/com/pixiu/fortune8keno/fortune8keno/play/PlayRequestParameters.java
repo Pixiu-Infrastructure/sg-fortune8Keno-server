@@ -30,6 +30,8 @@ public class PlayRequestParameters {
     private final PlayRequestCommandData command;
     private final String action;
     private final StateResult state;
+    /** Raw rigging request (context.rigging or command.extraParameters.rigging), null when absent. */
+    private final Object rigging;
 
     public void setFreeSpinState(FreeSpinState freeSpinState){
         this.freeSpinState = freeSpinState;
