@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 @Component
@@ -24,23 +25,31 @@ public class GamePlayService {
 
 
     public SpinResult play(PlayRequest playRequest, BigDecimal rtpVariant) {
-        CommandHandler commandHandler = command.getGameHandler(playRequest.getCommand().getAction());
+        // The spec sends "start" but "COLLECT" in the engine collect sample: accept any case.
+        String action = normalizeAction(playRequest);
+        CommandHandler commandHandler = command.getGameHandler(action);
 //        PlayerState playerState = playRequest.getState();
         PlayRequestParameters parameters = PlayRequestParameters.builder()
                 .stake(getStake(playRequest))
                 .selectedNumbers(getSelectedNumbers(playRequest))
                 .gameConfiguration(gameConfigService.getConfig(rtpVariant))
-                .action(playRequest.getCommand().getAction())
+                .action(action)
                 .state(playRequest.getState())
-                .buyBonusCommand(command.isBuyBonusCommand(playRequest.getCommand().getAction()))
+                .buyBonusCommand(command.isBuyBonusCommand(action))
                 .command(playRequest.getCommand())
                 .build();
         
         return commandHandler.play(parameters);
     }
 
+    private String normalizeAction(PlayRequest playRequest) {
+        if (playRequest.getCommand() == null || playRequest.getCommand().getAction() == null) {
+            return Command.EMPTY;
+        }
+        return playRequest.getCommand().getAction().trim().toLowerCase(Locale.ROOT);
+    }
+
     private BigDecimal getStake(PlayRequest playRequest) {
-        boolean isBuyBonusCommand = command.isBuyBonusCommand(playRequest.getCommand().getAction());
 
 //        if(isBuyBonusCommand){
 //            int ratioToDivide = Command.getBuyBonusRatio(playRequest.getCommand());
@@ -54,7 +63,7 @@ public class GamePlayService {
     }
 
     private Set<Integer> getSelectedNumbers(PlayRequest playRequest){
-        if(playRequest.getCommand().getSelectedNumbers() == null){
+        if(playRequest.getCommand() == null || playRequest.getCommand().getSelectedNumbers() == null){
             return new HashSet<>();
         }
         return playRequest.getCommand().getSelectedNumbers();

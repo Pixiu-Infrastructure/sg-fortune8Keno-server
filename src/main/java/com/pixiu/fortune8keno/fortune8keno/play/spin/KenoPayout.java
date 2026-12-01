@@ -1,6 +1,6 @@
 package com.pixiu.fortune8keno.fortune8keno.play.spin;
 
-import java.util.List;
+import java.math.BigDecimal;
 import java.util.Map;
 
 public class KenoPayout {
@@ -10,11 +10,16 @@ public class KenoPayout {
         this.payoutTable = payoutTable;
     }
 
-    public double calculateWinningAmount(int stake, int matchedNumbers) {
-        if (payoutTable.containsKey(matchedNumbers)) {
-            return (int) (stake * payoutTable.get(matchedNumbers));
+    /**
+     * Paytable win for the given stake and hit count, unrounded.
+     * Stakes and multipliers are decimal (e.g. 0.10 x 4.5), so this stays in BigDecimal.
+     */
+    public BigDecimal calculateWinningAmount(BigDecimal stake, int matchedNumbers) {
+        Double multiplier = payoutTable.get(matchedNumbers);
+        if (stake == null || multiplier == null) {
+            return BigDecimal.ZERO;
         }
-        return 0; // No payout for unmatched numbers
+        return stake.multiply(BigDecimal.valueOf(multiplier));
     }
 
     public Map<Integer, Double> getPayoutTable() {

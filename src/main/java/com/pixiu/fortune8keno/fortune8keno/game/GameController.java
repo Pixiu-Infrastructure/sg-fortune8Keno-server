@@ -26,10 +26,8 @@ public class GameController {
     }
 
     @GetMapping("fortune8Keno/version")
-    public String getServerVersion(@RequestHeader(value = "X-Trace-ID", required = false) String traceId,
-                           @RequestHeader(value = "X-Rtp-Variant", required = false) BigDecimal rtpVariant,
-                           @RequestBody PlayRequest playRequest) {
-        return "version 0.0.3";
+    public String getServerVersion(@RequestHeader(value = "X-Trace-ID", required = false) String traceId) {
+        return "version 0.0.4";
     }
 
 
