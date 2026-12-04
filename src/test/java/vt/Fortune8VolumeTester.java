@@ -101,6 +101,21 @@ public final class Fortune8VolumeTester {
         boolean failed = results.stream().anyMatch(Summary::failed);
         StringBuilder txt = new StringBuilder(header).append('\n').append(Summary.tableHeader()).append('\n');
         results.forEach(s -> txt.append(s.tableRow()).append('\n'));
+        txt.append('\n');
+        StringBuilder tablesJson = new StringBuilder();
+        for (String rtpLabel : o.rtps) {
+            List<Summary> jobs = results.stream().filter(s -> s.rtpLabel.equals(rtpLabel)).toList();
+            if (jobs.isEmpty()) continue;
+            String line = tableLine(rtpLabel, jobs, false);
+            txt.append(line).append('\n');
+            System.out.println(line);
+            if (tablesJson.length() > 0) tablesJson.append(',');
+            tablesJson.append(tableLine(rtpLabel, jobs, true));
+        }
+        long within = results.stream().filter(Summary::within01).count();
+        String dan = String.format(Locale.ROOT, "RTP within +-0.1 pp of theory: %d of %d pick levels", within, results.size());
+        txt.append(dan).append('\n');
+        System.out.println(dan);
         txt.append(String.format(Locale.ROOT, "%ntotal: %.0f s | result: %s%n", totalSeconds, failed ? "FAIL" : "PASS"));
         txt.append("\nz: (VT RTP - theory) / (theory sd / sqrt(rounds)); |z| > 3 is flagged, |z| > 4 fails.\n"
                 + "chi-square tests: hit distribution vs hypergeometric, every ball drawn equally often, every ball\n"
@@ -115,9 +130,9 @@ public final class Fortune8VolumeTester {
         StringBuilder json = new StringBuilder();
         json.append(String.format(Locale.ROOT,
                 "{\"game\":\"Fortune 8 Keno\",\"date\":\"%s\",\"commit\":%s,\"stake\":%s,\"roundsPerJob\":%d,"
-                        + "\"seed\":%d,\"chunk\":%d,\"threads\":%d,\"seconds\":%.1f,\"result\":\"%s\",\"jobs\":[",
+                        + "\"seed\":%d,\"chunk\":%d,\"threads\":%d,\"seconds\":%.1f,\"result\":\"%s\",\"tables\":[%s],\"jobs\":[",
                 now.format(DateTimeFormatter.ISO_INSTANT), Summary.quote(o.commit), o.stake.toPlainString(),
-                o.rounds, o.seed, o.chunk, o.threads, totalSeconds, failed ? "FAIL" : "PASS"));
+                o.rounds, o.seed, o.chunk, o.threads, totalSeconds, failed ? "FAIL" : "PASS", tablesJson));
         for (int i = 0; i < results.size(); i++) {
             if (i > 0) json.append(',');
             json.append(results.get(i).json());
@@ -145,20 +160,26 @@ public final class Fortune8VolumeTester {
         // Each chunk gets its own stream, split in a fixed order from a root that depends only on
         // the seed, the paytable and the pick level: the run is reproducible whatever --threads is.
         SplittableRandom root = new SplittableRandom(o.seed * 1_000_003L + rtpLabel.hashCode() * 31L + theory.picks);
-        CompletionService<Tally> done = new ExecutorCompletionService<>(pool);
+        CompletionService<ChunkResult> done = new ExecutorCompletionService<>(pool);
         long remaining = o.rounds;
         for (int c = 0; c < chunks; c++) {
             long n = Math.min(chunk, remaining);
             remaining -= n;
             SplittableRandom random = root.split();
-            done.submit(() -> new Player(random).play(theory, variant, o.stake, n));
+            int index = c;
+            done.submit(() -> new ChunkResult(index, new Player(random).play(theory, variant, o.stake, n)));
         }
 
         Tally total = new Tally(theory.picks, theory.pool);
+        long[] chunkRounds = new long[chunks];
+        long[] chunkPaid = new long[chunks];
         int step = Math.max(1, chunks / 10);
         for (int c = 1; c <= chunks; c++) {
             try {
-                total.merge(done.take().get());
+                ChunkResult r = done.take().get();
+                chunkRounds[r.index()] = r.tally().rounds;
+                chunkPaid[r.index()] = r.tally().paidCents;
+                total.merge(r.tally());
             } catch (ExecutionException e) {
                 throw new IllegalStateException("RTP " + rtpLabel + ", " + theory.picks + " picks failed", e.getCause());
             }
@@ -168,7 +189,43 @@ public final class Fortune8VolumeTester {
                         rtpLabel, theory.picks, total.rounds, o.rounds, total.rounds / s);
             }
         }
-        return new Summary(rtpLabel, theory, total, (System.nanoTime() - jobStart) / 1e9);
+
+        // RTP convergence: the run cut into (up to) 10 segments, in chunk order.
+        int segments = Math.min(SEGMENTS, chunks);
+        long[] segmentRounds = new long[segments];
+        long[] segmentPaid = new long[segments];
+        for (int c = 0; c < chunks; c++) {
+            int seg = (int) ((long) c * segments / chunks);
+            segmentRounds[seg] += chunkRounds[c];
+            segmentPaid[seg] += chunkPaid[c];
+        }
+        return new Summary(rtpLabel, theory, total, (System.nanoTime() - jobStart) / 1e9, segmentRounds, segmentPaid);
+    }
+
+    static final int SEGMENTS = 10;
+
+    record ChunkResult(int index, Tally tally) {
+    }
+
+    /** One paytable over all its pick levels, each pick level weighted by its rounds. */
+    static String tableLine(String rtpLabel, List<Summary> jobs, boolean json) {
+        long rounds = 0, paid = 0, stake = 0;
+        double theory = 0;
+        for (Summary s : jobs) {
+            rounds += s.rounds;
+            paid += s.t.paidCents;
+            stake = s.th.stakeCents;
+            theory += s.th.rtp * s.rounds;
+        }
+        double rtp = paid / (rounds * (double) stake);
+        theory /= rounds;
+        if (json) {
+            return String.format(Locale.ROOT,
+                    "{\"rtpTable\":\"%s\",\"picks\":%d,\"rounds\":%d,\"rtp\":%.10f,\"theoryRtp\":%.10f,\"diffPp\":%.6f}",
+                    rtpLabel, jobs.size(), rounds, rtp, theory, (rtp - theory) * 100);
+        }
+        return String.format(Locale.ROOT, "%4s  all %d pick levels, %,d rounds: VT RTP %.5f %%, theory %.5f %%, diff %+.5f pp",
+                rtpLabel, jobs.size(), rounds, rtp * 100, theory * 100, (rtp - theory) * 100);
     }
 
     static final class Options {

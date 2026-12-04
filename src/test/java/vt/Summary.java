@@ -36,8 +36,19 @@ final class Summary {
     final double lastBallChi2;
     final double lastBallP;
     final int pool;
+    /** Rounds and paid cents per segment of the run, in chunk order (RTP convergence). */
+    final long[] segmentRounds;
+    final long[] segmentPaid;
+    /** Outcomes (hits, 8 Ball) that paid the max win. */
+    final String maxWinOutcomes;
 
     Summary(String rtpLabel, Theory th, Tally t, double seconds) {
+        this(rtpLabel, th, t, seconds, new long[0], new long[0]);
+    }
+
+    Summary(String rtpLabel, Theory th, Tally t, double seconds, long[] segmentRounds, long[] segmentPaid) {
+        this.segmentRounds = segmentRounds;
+        this.segmentPaid = segmentPaid;
         this.rtpLabel = rtpLabel;
         this.picks = th.picks;
         this.rounds = t.rounds;
@@ -74,6 +85,15 @@ final class Summary {
         maxWinX = t.maxPaidCents / stake;
         long[] atMax = t.winHistogram.get(t.maxPaidCents);
         maxWinCount = atMax == null ? 0 : atMax[0];
+        List<String> maxOutcomes = new ArrayList<>();
+        for (int k = 0; k <= picks; k++) {
+            for (int b = 1; b >= 0; b--) {
+                if (t.outcomes[k][b] > 0 && th.winCents[k][b] == t.maxPaidCents && t.maxPaidCents > 0) {
+                    maxOutcomes.add(k + " hits" + (b == 1 ? " + 8 Ball" : "") + " (" + t.outcomes[k][b] + "x)");
+                }
+            }
+        }
+        maxWinOutcomes = maxOutcomes.isEmpty() ? "-" : String.join(", ", maxOutcomes);
 
         // Hit-count distribution vs hypergeometric (Pearson; buckets with expected < 5 merged).
         double chi = 0, restObs = 0, restExp = 0;
@@ -123,6 +143,27 @@ final class Summary {
     }
 
     /** Check errors, |z| > 4, or a distribution test with p < 1e-6 (e.g. a biased 20th ball). */
+    /** RTP difference from theory, in percentage points. */
+    double diffPp() {
+        return (rtp - th.rtp) * 100;
+    }
+
+    /** Dan's check: VT RTP within 0.1 percentage points of the theory. */
+    boolean within01() {
+        return Math.abs(diffPp()) <= 0.1;
+    }
+
+    /** Rounds paying at least x times the stake. */
+    long awardsAtLeast(double x) {
+        long n = 0;
+        for (Map.Entry<Long, long[]> e : t.winHistogram.entrySet()) {
+            if (e.getKey() >= x * th.stakeCents) n += e.getValue()[0];
+        }
+        return n;
+    }
+
+    static final double[] AWARD_LEVELS = {10, 20, 50, 100, 1000};
+
     boolean failed() {
         return t.checkErrors > 0 || Math.abs(z) > 4 || hitsP < 1e-6 || ballP < 1e-6 || lastBallP < 1e-6;
     }
@@ -139,15 +180,15 @@ final class Summary {
 
     static String tableHeader() {
         return String.format(Locale.ROOT,
-                "%4s %5s %14s %10s %10s %7s %8s %8s %8s %9s %9s %8s %8s %9s %9s %10s %7s  %s",
-                "rtp", "pick", "rounds", "VT RTP %", "theory %", "z", "+-99% CI", "VT sd", "th sd",
+                "%4s %5s %14s %10s %10s %8s %7s %8s %8s %8s %9s %9s %8s %8s %9s %9s %10s %7s  %s",
+                "rtp", "pick", "rounds", "VT RTP %", "theory %", "diff pp", "z", "+-99% CI", "VT sd", "th sd",
                 "hit %", "th hit %", "hit 1/x", "8B 1/x", "8B RTP %", "th 8B %", "max win x", "count", "checks");
     }
 
     String tableRow() {
         return String.format(Locale.ROOT,
-                "%4s %5d %,14d %10.5f %10.5f %7.2f %8.5f %8.4f %8.4f %9.5f %9.5f %8.3f %8.3f %9.5f %9.5f %10.2f %,7d  %s",
-                rtpLabel, picks, rounds, rtp * 100, th.rtp * 100, z, ci99 * 100, sd, th.sd,
+                "%4s %5d %,14d %10.5f %10.5f %+8.5f %7.2f %8.5f %8.4f %8.4f %9.5f %9.5f %8.3f %8.3f %9.5f %9.5f %10.2f %,7d  %s",
+                rtpLabel, picks, rounds, rtp * 100, th.rtp * 100, diffPp(), z, ci99 * 100, sd, th.sd,
                 hitRate * 100, th.hitRate * 100, 1 / hitRate, 1 / ball8Rate, ball8Rtp * 100, th.ball8Rtp * 100,
                 maxWinX, maxWinCount, warnings().isEmpty() ? "ok" : String.join("; ", warnings()));
     }
@@ -167,6 +208,37 @@ final class Summary {
         s.append(row("max win (x stake)", maxWinX, th.maxWinX));
         s.append(String.format(Locale.ROOT, "%-28s %14s%n", "RTP z / 99% CI",
                 String.format(Locale.ROOT, "%.2f / +-%.5f %%", z, ci99 * 100)));
+        s.append(String.format(Locale.ROOT, "%-28s %+14.5f  (%s)%n", "RTP - theory (pp)", diffPp(),
+                within01() ? "within +-0.1" : "OUTSIDE +-0.1"));
+
+        double stake = th.stakeCents / 100.0;
+        s.append(String.format(Locale.ROOT, "%nTotal games                  %,20d%n", rounds));
+        s.append(String.format(Locale.ROOT, "Total amount staked          %,20.2f%n", rounds * stake));
+        s.append(String.format(Locale.ROOT, "Total amount paid            %,20.2f%n", t.paidCents / 100.0));
+        s.append(String.format(Locale.ROOT, "Winning rounds (total hits)  %,20d%n", t.winningRounds));
+        s.append(String.format(Locale.ROOT, "Win hit rate %%               %20.5f%n", hitRate * 100));
+        s.append(String.format(Locale.ROOT, "Game RTP %%                   %20.5f%n", rtp * 100));
+        s.append(String.format(Locale.ROOT, "Variance                     %20.6f%n", sd * sd));
+        s.append(String.format(Locale.ROOT, "Win standard deviation       %20.6f%n", sd));
+        s.append(String.format(Locale.ROOT, "Largest win                  %,20.2f  %s%n", t.maxPaidCents / 100.0, maxWinOutcomes));
+        s.append(String.format(Locale.ROOT, "Multiplier triggers (8 Ball) %,20d  (%.5f %%)%n", t.ball8Rounds, ball8Rate * 100));
+        for (double level : AWARD_LEVELS) {
+            s.append(String.format(Locale.ROOT, "Award >= %-6.0f (count)      %,20d%n", level, awardsAtLeast(level)));
+        }
+
+        if (segmentRounds.length > 0) {
+            s.append(String.format(Locale.ROOT, "%nRTP convergence  %16s %16s %14s %14s %10s%n",
+                    "rounds", "cumulative", "segment RTP %", "cumul. RTP %", "diff pp"));
+            long cumRounds = 0, cumPaid = 0;
+            for (int i = 0; i < segmentRounds.length; i++) {
+                cumRounds += segmentRounds[i];
+                cumPaid += segmentPaid[i];
+                double segRtp = segmentPaid[i] / (segmentRounds[i] * (double) th.stakeCents);
+                double cumRtp = cumPaid / (cumRounds * (double) th.stakeCents);
+                s.append(String.format(Locale.ROOT, "  segment %2d     %,16d %,16d %14.5f %14.5f %+10.5f%n",
+                        i + 1, segmentRounds[i], cumRounds, segRtp * 100, cumRtp * 100, (cumRtp - th.rtp) * 100));
+            }
+        }
 
         s.append(String.format(Locale.ROOT, "%nhits   VT %%            theory %%       8 Ball hit (VT)   8 Ball miss (VT)%n"));
         for (int k = 0; k <= picks; k++) {
@@ -191,19 +263,26 @@ final class Summary {
     }
 
     static String csvHeader() {
-        return "rtp_table,picks,rounds,stake,vt_rtp_pct,theory_rtp_pct,z,ci99_pct,vt_sd,theory_sd,"
+        return "rtp_table,picks,rounds,stake,vt_rtp_pct,theory_rtp_pct,diff_pp,within_0_1,z,ci99_pct,vt_sd,theory_sd,variance,"
                 + "vt_hit_rate_pct,theory_hit_rate_pct,vt_8ball_rate_pct,theory_8ball_rate_pct,"
                 + "vt_base_rtp_pct,theory_base_rtp_pct,vt_8ball_rtp_pct,theory_8ball_rtp_pct,"
-                + "vt_cap_rate_pct,max_win_x,max_win_count,hits_chi2_p,ball_chi2_p,last_ball_chi2_p,check_errors,seconds";
+                + "vt_cap_rate_pct,max_win_x,max_win_count,total_staked,total_paid,winning_rounds,ball8_count,"
+                + "award_ge_10,award_ge_20,award_ge_50,award_ge_100,award_ge_1000,"
+                + "hits_chi2_p,ball_chi2_p,last_ball_chi2_p,check_errors,seconds";
     }
 
     String csvRow() {
         return String.format(Locale.ROOT,
-                "%s,%d,%d,%.2f,%.6f,%.6f,%.3f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.8f,%.2f,%d,%.6f,%.6f,%.6f,%d,%.1f",
-                rtpLabel, picks, rounds, th.stakeCents / 100.0, rtp * 100, th.rtp * 100, z, ci99 * 100, sd, th.sd,
+                "%s,%d,%d,%.2f,%.6f,%.6f,%.6f,%s,%.3f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.8f,%.2f,%d,"
+                        + "%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%.6f,%.6f,%.6f,%d,%.1f",
+                rtpLabel, picks, rounds, th.stakeCents / 100.0, rtp * 100, th.rtp * 100, diffPp(), within01() ? "yes" : "no",
+                z, ci99 * 100, sd, th.sd, sd * sd,
                 hitRate * 100, th.hitRate * 100, ball8Rate * 100, th.ball8Rate * 100,
                 baseRtp * 100, th.baseRtp * 100, ball8Rtp * 100, th.ball8Rtp * 100,
-                capRate * 100, maxWinX, maxWinCount, hitsP, ballP, lastBallP, t.checkErrors, seconds);
+                capRate * 100, maxWinX, maxWinCount,
+                rounds * th.stakeCents / 100.0, t.paidCents / 100.0, t.winningRounds, t.ball8Rounds,
+                awardsAtLeast(10), awardsAtLeast(20), awardsAtLeast(50), awardsAtLeast(100), awardsAtLeast(1000),
+                hitsP, ballP, lastBallP, t.checkErrors, seconds);
     }
 
     String json() {
@@ -222,6 +301,21 @@ final class Summary {
                 ball8Rate, th.ball8Rate, baseRtp, th.baseRtp, ball8Rtp, th.ball8Rtp, capRate, th.capRate,
                 maxWinX, maxWinCount, th.maxWinX, hitsChi2, hitsDf, hitsP, ballChi2, ballP, lastBallChi2, lastBallP,
                 t.checkErrors, t.firstCheckError == null ? "null" : quote(t.firstCheckError)));
+        s.append(String.format(Locale.ROOT, "\"diffPp\":%.6f,\"within01\":%b,\"variance\":%.8f,\"stake\":%.2f,"
+                        + "\"totalStaked\":%.2f,\"totalPaid\":%.2f,\"winningRounds\":%d,\"ball8Count\":%d,"
+                        + "\"maxWinOutcomes\":%s,\"awardsAtLeast\":{",
+                diffPp(), within01(), sd * sd, th.stakeCents / 100.0, rounds * th.stakeCents / 100.0,
+                t.paidCents / 100.0, t.winningRounds, t.ball8Rounds, quote(maxWinOutcomes)));
+        for (int i = 0; i < AWARD_LEVELS.length; i++) {
+            if (i > 0) s.append(',');
+            s.append(String.format(Locale.ROOT, "\"%.0f\":%d", AWARD_LEVELS[i], awardsAtLeast(AWARD_LEVELS[i])));
+        }
+        s.append("},\"segments\":[");
+        for (int i = 0; i < segmentRounds.length; i++) {
+            if (i > 0) s.append(',');
+            s.append(String.format(Locale.ROOT, "{\"rounds\":%d,\"paidCents\":%d}", segmentRounds[i], segmentPaid[i]));
+        }
+        s.append("],");
         s.append("\"outcomes\":[");
         for (int k = 0; k <= picks; k++) {
             if (k > 0) s.append(',');
