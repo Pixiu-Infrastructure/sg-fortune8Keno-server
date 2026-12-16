@@ -3,7 +3,7 @@
 # To move to newer patch releases: bash tools/pin-base-images.sh, then rebuild and rerun the tests.
 # The build stage runs on the build machine's own platform (the jar is the same on any platform);
 # only the runtime image is linux/amd64.
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-17 AS build
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584 AS build
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ RUN mvn -B clean verify
 
 # ---- Stage 2: Runtime ----
 # JRE only: no Maven, no source code, no build tooling.
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre-alpine@sha256:2b4113ae80e31f103b284dd3bc3e008add670cf8555417b5b289fa1128f2f0a3
 
 WORKDIR /app
 
