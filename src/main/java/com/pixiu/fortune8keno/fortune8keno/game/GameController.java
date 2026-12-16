@@ -17,7 +17,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class GameController {
 
-    static final String ENGINE_VERSION = "0.0.5";
+    static final String ENGINE_VERSION = "1.0.0";
 
     private final GamePlayService gamePlayService;
     private final InitialPlayerStateService initialPlayerStateService;
@@ -38,11 +38,8 @@ public class GameController {
         rigging.put("enabled", properties.isRiggingEnabled());
         Map<String, Object> version = new LinkedHashMap<>();
         version.put("engineVersion", ENGINE_VERSION);
+        version.put("build", properties.buildInfo());
         version.put("rigging", rigging);
         return version;
     }
-
-
-
-
 }
