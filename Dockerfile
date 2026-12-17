@@ -42,6 +42,14 @@ RUN case "$RIGGING" in \
       "$FLAG" "$BUILD_VERSION" "$GIT_COMMIT" "$(sha256sum app.jar | cut -d' ' -f1)" > /app/build.json; \
     cat /app/build.json
 
+# Run as an unprivileged user. app.jar and build.json stay owned by root: readable, not writable.
+RUN addgroup -S app && adduser -S -D -H -u 10001 -G app app
+USER app
+
 EXPOSE 8080
+
+# Liveness for Docker / orchestrators (busybox wget is part of the alpine base).
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/keno-pixiugame/fortune8Keno/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "app.jar"]
