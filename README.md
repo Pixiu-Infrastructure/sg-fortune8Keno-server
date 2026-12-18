@@ -1,5 +1,29 @@
 # sg-fortune8Keno-server
 
+## Release build
+
+The image built from a commit is the same every time: the base images are pinned by digest
+(`tools/pin-base-images.sh` moves them to newer patch releases), the jar has a fixed build
+timestamp (`project.build.outputTimestamp` in `pom.xml`), and `mvn verify` runs inside the
+Docker build, so the jar in the image is the one that passed the tests. CI, the Docker build and
+`tools/vt.sh` all use Java 17.
+
+`GET /keno-pixiugame/fortune8Keno/version` shows which build is running:
+
+```json
+{"engineVersion": "1.0.0",
+ "build": {"version": "1.0.0", "commit": "<git sha>", "jarSha256": "<sha-256 of app.jar>"},
+ "rigging": {"built": false, "enabled": false}}
+```
+
+Health: `GET /keno-pixiugame/fortune8Keno/health` (liveness, also the Docker `HEALTHCHECK`) and
+`GET /keno-pixiugame/fortune8Keno/health/rng` (this host reaches the platform RNG and it returns
+`[0, n)` as the engine expects; `503` otherwise). The container runs as an unprivileged user.
+
+`build.version` is the image version from CI (tag `v1.2.3` gives `1.2.3`, a branch build gives
+`1.0.<run>`); a local build without CI shows `"version": "local"`. A release is a git tag
+`vX.Y.Z` on `main`; that image is built with `RIGGING=disabled`.
+
 ## Volume test (VT)
 
 `tools/vt.sh` plays the production engine (start -> collect, through `GamePlayService`,

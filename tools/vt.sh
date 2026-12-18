@@ -6,7 +6,7 @@
 #   bash tools/vt.sh --rounds 1000000000                       # full run: 86/89/92 x picks 2-10
 #
 # Options are listed in src/test/java/vt/Fortune8VolumeTester.java. Reports: target/vt/.
-# Runs in Docker (maven:3.9-eclipse-temurin-21, same as local-test.sh). With Java 21 and
+# Runs in Docker (maven:3.9-eclipse-temurin-17, same as local-test.sh). With Java 17 and
 # Maven installed, NATIVE=1 runs it directly, which is faster on a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,5 +21,5 @@ if [ -n "${NATIVE:-}" ]; then
   VT_COMMIT="$COMMIT" bash -c "$BUILD && $RUN" vt "$@"
 else
   docker run --rm -v "$PWD":/app -v "$HOME/.m2":/root/.m2 -w /app -e VT_COMMIT="$COMMIT" \
-    maven:3.9-eclipse-temurin-21 bash -c "$BUILD && $RUN" vt "$@"
+    maven:3.9-eclipse-temurin-17 bash -c "$BUILD && $RUN" vt "$@"
 fi

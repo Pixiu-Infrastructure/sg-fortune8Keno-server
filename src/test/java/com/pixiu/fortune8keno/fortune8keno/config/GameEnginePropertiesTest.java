@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,5 +57,23 @@ class GameEnginePropertiesTest {
     @Test
     void anythingButTrueMeansNotBuilt() throws Exception {
         assertFalse(withBuildFile("{\"rigging\": \"yes\"}", false).isRiggingBuilt());
+    }
+
+    @Test
+    void buildInfo_readFromBuildFile() throws Exception {
+        String sha = "a".repeat(64);
+        GameEngineProperties p = withBuildFile("{\"rigging\": false, \"version\": \"1.0.0\", "
+                + "\"commit\": \"c3a8883\", \"jarSha256\": \"" + sha + "\"}", false);
+        assertEquals(Map.of("version", "1.0.0", "commit", "c3a8883", "jarSha256", sha), p.buildInfo());
+    }
+
+    @Test
+    void buildInfo_localBuildWithoutFile() throws Exception {
+        assertEquals(Map.of("version", "local"), withBuildFile(null, false).buildInfo());
+    }
+
+    @Test
+    void buildInfo_olderBuildFileWithRiggingOnly() throws Exception {
+        assertTrue(withBuildFile("{\"rigging\": true}", false).buildInfo().isEmpty());
     }
 }

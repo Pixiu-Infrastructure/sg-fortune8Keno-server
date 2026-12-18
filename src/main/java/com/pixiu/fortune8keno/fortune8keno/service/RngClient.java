@@ -55,22 +55,14 @@ public class RngClient {
             upperBounds.add((long) (poolSize - i));
         }
 
-        RngModels.RngResponse response = restTemplate.postForObject(
-                properties.getRngBaseUrl() ,
-                new RngModels.RngRequest(upperBounds),
-                RngModels.RngResponse.class);
-
-        if (response == null || response.randomNumbers() == null
-                || response.randomNumbers().size() != count) {
-            throw new IllegalStateException("RNG service returned an invalid response");
-        }
+        List<Integer> numbers = random(upperBounds);
 
         List<Integer> pool = IntStream.rangeClosed(1, poolSize)
                 .boxed()
                 .collect(Collectors.toCollection(ArrayList::new));
 
         List<Integer> drawn = new ArrayList<>(count);
-        for (int index : response.randomNumbers()) {
+        for (int index : numbers) {
             drawn.add(pool.remove(index));
         }
         if (new HashSet<>(drawn).size() != drawn.size()) {
@@ -78,5 +70,22 @@ public class RngClient {
                     "RNG service returned duplicate numbers: " + drawn);
         }
         return drawn;
+    }
+
+    /**
+     * One raw call to the platform RNG: one number per upper bound, each expected in
+     * [0, upperBound). Throws if the response is missing or has the wrong length.
+     */
+    public List<Integer> random(List<Long> upperBounds) {
+        RngModels.RngResponse response = restTemplate.postForObject(
+                properties.getRngBaseUrl(),
+                new RngModels.RngRequest(upperBounds),
+                RngModels.RngResponse.class);
+
+        if (response == null || response.randomNumbers() == null
+                || response.randomNumbers().size() != upperBounds.size()) {
+            throw new IllegalStateException("RNG service returned an invalid response");
+        }
+        return response.randomNumbers();
     }
 }

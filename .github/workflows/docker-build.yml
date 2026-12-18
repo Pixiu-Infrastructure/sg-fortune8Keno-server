@@ -39,7 +39,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'         # same as pom.xml and the Docker image
           cache: 'maven'          # switch to 'gradle' if you use Gradle
 
       - name: Run tests
@@ -170,6 +170,7 @@ jobs:
             com.keno8engine.build-number=${{ github.run_number }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.value }}
+            GIT_COMMIT=${{ github.sha }}
             BUILD_NUMBER=${{ github.run_number }}
             ENVIRONMENT=${{ steps.env.outputs.name }}
             RIGGING=${{ steps.env.outputs.name == 'production' && 'disabled' || 'enabled' }}
