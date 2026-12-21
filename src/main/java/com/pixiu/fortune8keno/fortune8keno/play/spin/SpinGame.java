@@ -52,7 +52,8 @@ public class SpinGame {
 
     /**
      * Collect settles the round: prizeAmount carries the win that start stored in
-     * state.pendingCashWin. iRGS sends back the state it received from start.
+     * state.pendingCashWin. iRGS sends back the state it received from start, and the
+     * round data stored there is returned in publicState again for round replay.
      */
     private SpinResult handleCollect(GameConfiguration gameConfiguration, PlayRequestParameters playRequestParameters) {
 
@@ -79,9 +80,23 @@ public class SpinGame {
         stateResult.setFreeGame(incomingState.getFreeGame());
         stateResult.setPendingCashWin(BigDecimal.ZERO);
         stateResult.setTierNumbers(incomingState.getTierNumbers());
+        stateResult.setRigging(incomingState.getRigging());
         stateResult.setGameState(finalState);
+        copyRoundData(incomingState, stateResult);
 
+        // Same round data as start, so a replay of the collect publicState shows the whole round.
+        // Rounds started before this version carry no round data: those fields stay absent.
         CommandResult commandResult = new CommandResult();
+        commandResult.setStake(incomingState.getStake());
+        commandResult.setSelectedNumbers(incomingState.getSelectedNumbers());
+        commandResult.setDrawnNumbers(incomingState.getDrawnNumbers());
+        commandResult.setMatchedNumbers(incomingState.getMatchedNumbers());
+        commandResult.setHits(incomingState.getMatchedNumbers() == null ? null : incomingState.getMatchedNumbers().size());
+        commandResult.setLastNumber(incomingState.getLastNumber());
+        commandResult.setMultiplier(incomingState.getMultiplier());
+        commandResult.setWinningsCapApplied(incomingState.getWinningsCapApplied());
+        commandResult.setForced(incomingState.getRigging() != null);
+        commandResult.setRigging(incomingState.getRigging());
         commandResult.setTotalCashWin(win);
         commandResult.setWinningsCap(gameConfiguration.getMaxWin());
         commandResult.setRtp(rtpOf(gameConfiguration));
@@ -187,6 +202,12 @@ public class SpinGame {
         stateResult.setTierNumbers(List.of(matchedNumbers.size()));
         stateResult.setRigging(force == null ? null : force.label());
         stateResult.setGameState(state);
+        stateResult.setSelectedNumbers(playerNumbers);
+        stateResult.setDrawnNumbers(drawn);
+        stateResult.setMatchedNumbers(matchedNumbers);
+        stateResult.setLastNumber(lastServerNum);
+        stateResult.setMultiplier(multiplier);
+        stateResult.setWinningsCapApplied(capApplied);
 
         CommandResult commandResult = new CommandResult();
         commandResult.setSelectedNumbers(playerNumbers);
@@ -194,6 +215,7 @@ public class SpinGame {
         commandResult.setMatchedNumbers(matchedNumbers);
         commandResult.setHits(matchedNumbers.size());
         commandResult.setMultiplier(multiplier);
+        commandResult.setStake(stake);
         commandResult.setGameState(state);
         commandResult.setLastNumber(lastServerNum);
         commandResult.setPendingCashWin(roundWin);
@@ -212,6 +234,15 @@ public class SpinGame {
         spinResult.setAction("start");
 
         return spinResult;
+    }
+
+    private static void copyRoundData(StateResult from, StateResult to) {
+        to.setSelectedNumbers(from.getSelectedNumbers());
+        to.setDrawnNumbers(from.getDrawnNumbers());
+        to.setMatchedNumbers(from.getMatchedNumbers());
+        to.setLastNumber(from.getLastNumber());
+        to.setMultiplier(from.getMultiplier());
+        to.setWinningsCapApplied(from.getWinningsCapApplied());
     }
 
     /** "92.0" -> "92", same value and format on start and collect. */

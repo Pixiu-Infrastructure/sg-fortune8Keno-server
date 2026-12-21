@@ -6,6 +6,13 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
+
+/**
+ * Engine state stored by iRGS between start and collect (not sent to the client).
+ * iRGS sends back only this state on collect, so it also carries the round data that
+ * collect returns in publicState (round replay / history).
+ */
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class StateResult {
@@ -26,6 +33,14 @@ public class StateResult {
 
 
     private GameStateDTO gameState;
+
+    // Round data from start, returned again in the collect publicState.
+    private Set<Integer> selectedNumbers;
+    private List<Integer> drawnNumbers;
+    private Set<Integer> matchedNumbers;
+    private Integer lastNumber;
+    private Integer multiplier;
+    private Boolean winningsCapApplied;
 
 
 }
