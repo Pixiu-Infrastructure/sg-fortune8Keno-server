@@ -13,6 +13,7 @@ import com.pixiu.fortune8keno.fortune8keno.play.PlayRequestParameters;
 import com.pixiu.fortune8keno.fortune8keno.results.SpinResult;
 import com.pixiu.fortune8keno.fortune8keno.results.StateResult;
 import com.pixiu.fortune8keno.fortune8keno.service.RngClient;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -122,6 +123,52 @@ class SpinGameTest {
     }
 
     @Test
+    void startPublicStateCarriesStake() {
+        Set<Integer> picks = set(1, 2, 3, 4, 5);
+        GameConfiguration config = config(new GameMathConfigImp_92());
+
+        SpinResult start = gameDrawing(draw(picks, List.of(1), 80)).play(config, false, start(config, "0.20", picks));
+
+        assertEquals(new BigDecimal("0.20"), start.getResult().getStake());
+        assertEquals(new BigDecimal("0.20"), start.getState().getStake());
+    }
+
+    @Test
+    void collectPublicStateRepeatsTheRoundForReplay() throws Exception {
+        // Round replay gets only one publicState: collect must describe the round as start did.
+        Set<Integer> picks = set(28, 29, 30, 31, 51, 58, 60, 61, 64, 65);
+        GameConfiguration config = config(new GameMathConfigImp_92());
+        SpinGame game = gameDrawing(draw(picks, List.of(64, 51, 60), 31));
+
+        SpinResult start = game.play(config, false, start(config, "0.20", picks));
+
+        // iRGS stores the start state as JSON and sends it back on collect.
+        ObjectMapper json = new ObjectMapper();
+        StateResult stored = json.readValue(json.writeValueAsString(start.getState()), StateResult.class);
+        SpinResult collect = game.play(config, false, collect(config, "COLLECT", stored));
+
+        assertNull(collect.getError());
+        assertEquals(new BigDecimal("1.60"), start.getResult().getPendingCashWin());
+        assertEquals(new BigDecimal("1.60"), collect.getPrizeAmount());
+        assertEquals(new BigDecimal("1.60"), collect.getResult().getTotalCashWin());
+        assertEquals(new BigDecimal("0.20"), collect.getResult().getStake());
+        assertEquals(start.getResult().getSelectedNumbers(), collect.getResult().getSelectedNumbers());
+        assertEquals(start.getResult().getDrawnNumbers(), collect.getResult().getDrawnNumbers(), "same draw order");
+        assertEquals(start.getResult().getMatchedNumbers(), collect.getResult().getMatchedNumbers());
+        assertEquals(4, collect.getResult().getHits());
+        assertEquals(31, collect.getResult().getLastNumber());
+        assertEquals(8, collect.getResult().getMultiplier());
+        assertFalse(collect.getResult().getWinningsCapApplied());
+        assertFalse(collect.getResult().getForced());
+        assertNull(collect.getResult().getRigging());
+        assertEquals("92", collect.getResult().getRtp());
+        assertEquals(GameState.COLLECTED, collect.getResult().getGameState().getCurrentState());
+        // Not repeated on collect: the win is settled (totalCashWin), the paytable is on start.
+        assertNull(collect.getResult().getPendingCashWin());
+        assertNull(collect.getResult().getPayouts());
+    }
+
+    @Test
     void decimalPayoutIsNotTruncated() {
         // 10 picks, 6 hits, no Fortune 8 Ball: x4.5 at stake 0.10 = 0.45 (used to be 0).
         Set<Integer> picks = set(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
@@ -191,6 +238,10 @@ class SpinGameTest {
         assertNull(collect.getError());
         assertEquals(0, collect.getPrizeAmount().signum());
         assertTrue(collect.isRoundDone());
+        // No round data stored by old versions: those fields are left out, not invented.
+        assertNull(collect.getResult().getStake());
+        assertNull(collect.getResult().getDrawnNumbers());
+        assertNull(collect.getResult().getHits());
     }
 
     @Test

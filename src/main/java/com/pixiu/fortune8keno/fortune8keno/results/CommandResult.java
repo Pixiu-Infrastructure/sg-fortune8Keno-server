@@ -12,7 +12,9 @@ import java.util.Set;
  * Public state of the round, forwarded by iRGS to the game client.
  *
  * start:   round outcome; the win is reported as pendingCashWin and is NOT settled yet.
- * collect: totalCashWin is the amount settled for the round.
+ * collect: the same round data (without pendingCashWin and payouts); totalCashWin is the
+ *          amount settled for the round.
+ * Both are self-contained: a round replay gets only this object.
  */
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -23,6 +25,9 @@ public class CommandResult {
     private Integer hits;
     private Integer lastNumber;
     private Integer multiplier;
+
+    /** Total round stake, same units as pendingCashWin / totalCashWin. */
+    private BigDecimal stake;
 
     /** Round win shown by the client after start, settled on collect. */
     private BigDecimal pendingCashWin;

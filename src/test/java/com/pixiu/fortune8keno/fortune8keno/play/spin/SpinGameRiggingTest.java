@@ -103,6 +103,31 @@ class SpinGameRiggingTest {
     }
 
     @Test
+    void collectOfRiggedRoundKeepsForcedAndTheDraw() {
+        GameEngineProperties p = props(true, true);
+        SpinGame game = game(p);
+        SpinResult start = start(game, TEN, "1", "max_win");
+
+        PlayRequestCommandData command = new PlayRequestCommandData();
+        command.setAction("collect");
+        PlayRequestParameters params = PlayRequestParameters.builder()
+                .gameConfiguration(CONFIG)
+                .stake(BigDecimal.ZERO)
+                .action("collect")
+                .command(command)
+                .state(start.getState())
+                .build();
+        SpinResult collect = game.play(CONFIG, false, params);
+
+        assertNull(collect.getError());
+        assertTrue(collect.getResult().getForced());
+        assertEquals("max_win", collect.getResult().getRigging());
+        assertEquals(start.getResult().getDrawnNumbers(), collect.getResult().getDrawnNumbers());
+        assertEquals(10, collect.getResult().getHits());
+        assertEquals(start.getResult().getPendingCashWin(), collect.getResult().getTotalCashWin());
+    }
+
+    @Test
     void minWin() {
         SpinResult r = dev(TEN, "1", "min_win");
         assertEquals(4, r.getResult().getHits()); // 10 picks: 4 hits = x1
