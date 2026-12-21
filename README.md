@@ -1,5 +1,13 @@
 # sg-fortune8Keno-server
 
+## Versioning and releases
+
+The engine version is `ENGINE_VERSION` in `GameController` and the version in `pom.xml`. Every
+pull request adds one line with its number under `Version: development (unreleased)` in
+`CHANGELOG.md`. For a release: bump the version, rename that heading to
+`Version: X.Y.Z (YYYY-MM-DD)`, merge, then tag `main` with `vX.Y.Z`. Any change to the maths or
+the round result is a new version.
+
 ## Release build
 
 The image built from a commit is the same every time: the base images are pinned by digest
